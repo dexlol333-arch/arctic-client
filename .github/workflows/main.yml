@@ -1,0 +1,69 @@
+# Builds the client and packages it as a launcher version folder (VXNQR.jar + VXNQR.json).
+# Keep the repository PRIVATE: an MCP workspace contains decompiled Minecraft source.
+name: Build client
+
+on:
+  push:
+  workflow_dispatch:
+
+env:
+  VERSION_ID: VXNQR
+  MC_VERSION: "1.8.9"
+  # Where your Gradle build puts the client jar. Must match exactly one file.
+  BUILD_JAR_GLOB: build/libs/*.jar
+  # Gradle task that produces that jar.
+  GRADLE_TASK: build
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "8"
+
+      - name: Build with Gradle
+        run: |
+          if [ -x ./gradlew ]; then ./gradlew "$GRADLE_TASK" --no-daemon
+          else gradle "$GRADLE_TASK" --no-daemon; fi
+
+      - name: Find built jar
+        id: jar
+        run: |
+          shopt -s nullglob
+          files=($BUILD_JAR_GLOB)
+          if [ "${#files[@]}" -ne 1 ]; then
+            echo "Expected exactly one jar for '$BUILD_JAR_GLOB', found ${#files[@]}: ${files[*]}"
+            exit 1
+          fi
+          echo "path=${files[0]}" >> "$GITHUB_OUTPUT"
+
+      - name: Fetch vanilla ${{ env.MC_VERSION }} client and version json from Mojang
+        run: |
+          manifest=$(curl -fsSL https://piston-meta.mojang.com/mc/game/version_manifest_v2.json)
+          version_url=$(echo "$manifest" | jq -r --arg v "$MC_VERSION" '.versions[] | select(.id == $v) | .url')
+          [ -n "$version_url" ] || { echo "Version $MC_VERSION not in manifest"; exit 1; }
+          curl -fsSL "$version_url" -o vanilla.json
+          curl -fsSL "$(jq -r '.downloads.client.url' vanilla.json)" -o vanilla.jar
+          echo "$(jq -r '.downloads.client.sha1' vanilla.json)  vanilla.jar" | sha1sum -c -
+
+      - name: Merge client classes with vanilla assets
+        run: |
+          rm -rf staging && mkdir -p staging out/"$VERSION_ID"
+          # Vanilla resources only: no .class files, no META-INF (signatures would reject edited classes).
+          unzip -q vanilla.jar -x '*.class' 'META-INF/*' -d staging
+          # Our build on top (overwrites nothing vanilla needs; drops our own META-INF too).
+          unzip -q -o "${{ steps.jar.outputs.path }}" -x 'META-INF/*' -d staging
+          test -f staging/net/minecraft/client/main/Main.class || { echo "Built jar has no net/minecraft/client/main/Main.class - it must contain the full client, not just client/"; exit 1; }
+          test -f staging/client/core/Client.class || { echo "Built jar has no client/core/Client.class"; exit 1; }
+          (cd staging && zip -qr ../out/"$VERSION_ID"/"$VERSION_ID".jar .)
+          # Launcher json: same libraries/assets/mainClass as vanilla, new id, no download block.
+          jq --arg id "$VERSION_ID" '.id = $id | del(.downloads)' vanilla.json > out/"$VERSION_ID"/"$VERSION_ID".json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.VERSION_ID }}-version-folder
+          path: out/
