@@ -10,13 +10,13 @@ import net.minecraft.client.Minecraft;
 import java.io.File;
 
 /**
- * Client entry point. Started once from the end of Minecraft#startGame (see PATCHES.md),
- * stopped from Minecraft#shutdownMinecraftApplet or, as a fallback, from a JVM shutdown hook.
+ * Client entry point. Started once from ArcticMod (Forge init); the config is saved by a JVM shutdown hook
+ * and whenever the ClickGUI or HUD editor closes.
  */
 public final class Client {
 
     public static final Client INSTANCE = new Client();
-    public static final String NAME = "VXNQR";
+    public static final String NAME = "Arctic";
     public static final String VERSION = "1.0";
 
     private EventBus eventBus;
