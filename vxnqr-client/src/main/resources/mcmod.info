@@ -1,0 +1,10 @@
+[
+  {
+    "modid": "arcticclient",
+    "name": "Arctic Client",
+    "description": "Glass ClickGUI, draggable HUD and visual modules.",
+    "version": "1.0",
+    "mcversion": "1.8.9",
+    "authorList": ["VXNQR"]
+  }
+]
